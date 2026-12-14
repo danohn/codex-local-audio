@@ -10,8 +10,9 @@ Ask Codex to listen to a file by path, even when you haven't attached it to the 
 
 ## Requirements
 
-- A local Codex session with native audio understanding, such as GPT-6.3 Astra, and a Codex Node REPL that exposes `nodeRepl.emitAudio()`, local module imports and child processes.
-- FFmpeg and ffprobe on the REPL's PATH. On macOS with Homebrew, run `brew install ffmpeg` if needed.
+- A local Codex session with native audio understanding, such as GPT-6.3 Astra.
+- Either the Codex Node REPL with `nodeRepl.emitAudio()`, local imports and child processes, or Code Mode with `audio()`, nested shell access, a POSIX shell and Node.js.
+- FFmpeg and ffprobe on the decoder's PATH. On macOS with Homebrew, run `brew install ffmpeg` if needed.
 - Read access to the recording. Use trusted files.
 
 The helper has no npm dependencies. A plain Node.js terminal can run the tests but cannot send a listening result back to the model.
@@ -37,8 +38,16 @@ Start a new thread. Ask in natural language or name `$local-audio` explicitly. I
 ## How listening works
 
 1. Codex resolves the file you requested and checks its duration and stream details with ffprobe.
-2. The helper asks FFmpeg to decode up to 20 seconds per call into an in-memory, 16-bit PCM WAV. It keeps mono or stereo, downmixes additional channels and caps the sample rate at 48 kHz.
-3. The REPL sends the WAV as an audio result. Codex can listen to subsequent windows, track the time covered and report observations in the original file's timeline.
+2. The helper asks FFmpeg to decode a bounded excerpt into an in-memory, 16-bit PCM WAV. It keeps mono or stereo, downmixes additional channels and caps the sample rate at 48 kHz.
+3. Codex delivers each excerpt once using the available tools, tracks the time covered and reports observations in the original file's timeline.
+
+| Available input or tool | How audio reaches the model |
+|---|---|
+| Local file with Node REPL | `nodeRepl.emitAudio()` delivers up to 20 seconds per call. |
+| Local file with a missing or disconnected REPL | [Code Mode fallback](skills/local-audio/references/code-mode.md) uses a nested Node.js process and `audio(block)` for up to 3 seconds per call to fit shell output limits. |
+| Audio block returned by a nested MCP tool | Code Mode forwards the selected block directly with `audio(block)`, without a second decode. |
+
+These window sizes are choices made by the skill. The Code Mode bridge passes encoded audio through captured shell output. Treat that output as sensitive and never print it in chat. If neither route is available, attach a supported audio file in an audio-capable session.
 
 **Privacy.** You can skip the manual attachment step. The audio excerpts still go to the active model as part of the conversation. The helper makes no independent network requests, records no microphone or system output and writes no audio files. Use only recordings you have permission to share.
 

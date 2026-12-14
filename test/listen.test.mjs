@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
+import { fileURLToPath } from 'node:url'
 import { join } from 'node:path'
 import { inspect, listen } from '../skills/local-audio/scripts/listen.mjs'
 
@@ -90,4 +91,35 @@ test('rejects URLs, folders, playlists, missing and invalid inputs', async () =>
 test('reports missing or failing audio output', async () => {
   await assert.rejects(listen({}, stereo), /unavailable/)
   await assert.rejects(listen({emitAudio(){throw new Error('transport failed')}}, stereo), /transport failed/)
+})
+
+const bridge = new URL('../skills/local-audio/scripts/code-mode.mjs', import.meta.url)
+const runBridge = (...args) => execFileSync(process.execPath, [fileURLToPath(bridge), ...args],
+  {encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe']})
+
+test('Code Mode bridge emits one MCP block matching the REPL bytes for the same range', async () => {
+  const sink = recorder()
+  const expected = await listen(sink, stereo, {start: 0.25, seconds: 0.5})
+  const {clip, block, length} = JSON.parse(runBridge(stereo, '0.25', '0.5'))
+  assert.deepEqual(clip, expected)
+  assert.equal(block.type, 'audio')
+  assert.equal(block.mimeType, 'audio/wav')
+  assert.equal(block.data.length, length)
+  assert.deepEqual(Buffer.from(block.data, 'base64'), sink.calls[0])
+})
+
+test('Code Mode default bounds the largest stereo payload and returns precise EOF', () => {
+  const file = render('window.wav', '-i', 'sine=f=660:r=48000:d=3.5', '-ac', '2')
+  const output = runBridge(file)
+  assert.ok(output.length < 770000)
+  assert.equal(JSON.parse(output).clip.end, 3)
+  assert.equal(JSON.parse(runBridge(file, '3')).clip.end, 3.5)
+})
+
+test('Code Mode rejects invalid durations, an excessively short tail and remote input', () => {
+  for (const args of [[stereo, '0', '3.1'], [stereo, '0', 'NaN'], [stereo, '1.24'],
+    [stereo, '-1'], ['https://example.org/sample.wav']]) {
+    assert.throws(() => runBridge(...args), error => error.status === 1 && !error.stdout)
+  }
+  assert.equal(JSON.parse(runBridge(stereo, '0', '0.025')).clip.duration, 0.025)
 })
