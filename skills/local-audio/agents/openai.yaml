@@ -1,0 +1,4 @@
+interface:
+  display_name: "Local Audio"
+  short_description: "Listen to audio files on disk by path in Codex"
+  default_prompt: "Use $local-audio to listen to this file on disk and give me timestamped observations."
